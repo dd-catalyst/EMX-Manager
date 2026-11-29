@@ -1,0 +1,26 @@
+# Only the public project tree is eligible for ordinary git add.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/CONTRIBUTING.md
+!/pyproject.toml
+!/emxm/
+!/tests/
+!/examples/
+/examples/*
+!/examples/synthetic.json
+!/examples/synthetic.s4p
+!/examples/solver-template.json
+!/examples/remote-template.json
+!/examples/remote-emx.sh
+!/.github/
+__pycache__/
+*.py[cod]
+*.gds*
+*.oas*
+*.clf
+*.proc
+*.log
+*.s[0-9]*p
+!/examples/synthetic.s4p

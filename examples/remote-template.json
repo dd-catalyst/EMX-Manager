@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "command": ["ssh", "-T", "eda-host", "sh -s -- emx /private/layout.gds transformer /private/stack.proc --sweep 1e9 3e9 --sweep-stepsize=1e9"],
+  "inputs": ["remote-emx.sh"],
+  "stdin_input": 0,
+  "stdout_result": true,
+  "result": "transformer.s4p",
+  "ports": [1, 2, 3, 4]
+}

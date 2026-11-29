@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "source": "synthetic.s4p",
+  "ports": [1, 2, 3, 4]
+}

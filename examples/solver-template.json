@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "command": ["emx", "{input0}", "transformer", "{input1}", "--sweep", "1e9", "3e9", "--sweep-stepsize=1e9", "--format=touchstone", "-s", "{result}"],
+  "inputs": ["transformer.gds", "stack.proc"],
+  "result": "transformer.s4p",
+  "ports": [1, 2, 3, 4]
+}

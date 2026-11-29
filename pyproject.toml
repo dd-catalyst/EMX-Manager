@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "emx-manager"
+version = "0.1.0"
+description = "Private-deck EM simulation orchestration and transformer analysis"
+requires-python = ">=3.9"
+dependencies = ["numpy>=1.20", "scikit-rf>=1.0,<2"]
+
+[project.scripts]
+emxm = "emxm.__main__:main"
+
+[tool.setuptools]
+packages = ["emxm"]
