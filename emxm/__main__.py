@@ -19,9 +19,21 @@ def main():
     debug.add_argument("directory", type=Path)
     link = commands.add_parser("link", help="Measure matched differential transmission, reflection and mode conversion")
     add_arguments(link)
+    from .inventory import add_arguments as inventory_arguments
+    inventory_arguments(commands.add_parser("inventory", help="Fingerprint models bound in a generated Spectre netlist"))
+    commands.add_parser("ports", help="Check OA terminals, GDS labels and solver order").add_argument("spec")
     args = parser.parse_args()
     try:
-        if args.action == "link":
+        if args.action in ("inventory", "ports"):
+            if args.action == "inventory":
+                from .inventory import inventory
+                result = inventory(args.deck, args.model_base)
+            else:
+                from .ports import verify
+                result = verify(args.spec)
+            print(json.dumps(result, indent=2))
+            return int(bool(result["problems"]))
+        elif args.action == "link":
             print(json.dumps(link_samples(args.network, args.ports, args.ghz), indent=2, allow_nan=False))
         elif args.action == "debug":
             from collections import deque

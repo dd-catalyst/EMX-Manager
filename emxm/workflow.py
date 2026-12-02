@@ -30,7 +30,7 @@ def prepare(spec_path):
         raise ValueError("Expected run spec version 1")
     winding_map(spec.get("ports"))
     importing = "source" in spec
-    allowed = {"source"} if importing else {"command", "inputs", "result", "stdout_result", "stdin_input"}
+    allowed = {"source"} if importing else {"command", "inputs", "result", "stdout_result", "stdin_input", "port_check"}
     unknown = set(spec) - allowed - {"version", "ports"}
     if unknown:
         raise ValueError(f"Unknown or incompatible fields: {sorted(unknown)}")
@@ -68,6 +68,16 @@ def prepare(spec_path):
         if arg.startswith("{input") and arg.endswith("}") and arg not in replacements:
             raise ValueError(f"Unknown input placeholder: {arg}")
         argv.append(replacements.get(arg, arg))
+    if "port_check" in spec:
+        from .ports import verify
+        if not isinstance(spec["port_check"], str):
+            raise ValueError("port_check must be a path to a port specification")
+        check_path = spec_path.parent / spec["port_check"]
+        checked = verify(check_path, argv)
+        if checked["problems"]:
+            raise ValueError("; ".join(checked["problems"]))
+        if len(checked["solver_order"]) != 4:
+            raise ValueError("The transformer run requires exactly four selected ports")
     return spec, paths, argv
 
 

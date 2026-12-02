@@ -49,8 +49,49 @@ emxm link network.s13p --ports 3 1 9 5 --ghz 0 16 32 64
 
 读取器逐频点扫描带完整选项行的 Touchstone 1.x 单端全矩阵 S 参数，支持共同实数参考阻抗及 RI、MA、DB 格式。可选择 DC 和文件中已有频点。为在只有系统 Python 的计算节点运行，可直接调用 `python emxm/link.py network.s13p --ports 3 1 9 5 --ghz 32`。大型模型只需在求解节点保留一份。
 
-## 协作
+## 运行前后检查
+
+### 复查一次 ADE 运行
+
+在生成网表的机器上运行以下命令，将输出保存在工程私有目录：
+
+```sh
+emxm inventory /path/to/run/netlist/input.scs > inventory.json
+```
+
+清单记录网表和当前可读模型的 SHA-256、实例所在的 subckt 和行号、每个 nport 的信号/参考节点对，以及集总电感参数。模型时间晚于网表时会打标。要复现旧运行，应在运行当时保存这份指纹。检查器识别生成网表中的显式 `nport file="..."` 和 `inductor` 实例，跟随相邻的 `include "netlist"`。其他 include 记录为引用。清单按子电路定义列项，实例次数与运行时层级展开有关。相对模型路径默认以定义所在网表目录为基准，可用 `--model-base` 指定仿真工作目录。文件缺失或端口数不符时仍输出诊断 JSON，并返回非零退出码。
+
+### 在 EMX 启动前核对端口
+
+从待仿真的 OA layout 导出 terminal 名称（每行一个）。例如在 Virtuoso 中打开对应版图，在 CIW 执行下面的 SKILL 表达式，将路径换成工程私有目录。
+
+```lisp
+let((fp)
+  fp = outfile("/path/to/private/terminals.txt")
+  foreach(name geGetEditCellView()~>terminals~>name fprintf(fp "%s\n" name))
+  close(fp)
+)
+```
+
+准备一个端口检查配置，例如：
+
+```json
+{
+  "gds": "device.gds",
+  "oa_terminals": "terminals.txt",
+  "emx_script": "runemx.sh",
+  "expected": ["PRIMARY_P", "PRIMARY_N", "SECONDARY_P", "SECONDARY_N"]
+}
+```
+
+`expected` 使用目标模型的信号标签及顺序。可选字段 `form` 指向包含 `"Signals" "..."` 的 EMX 表单文本。从配置文件所在目录解析输入路径。执行 `emxm ports ports.json` 会核对脚本中显式的 `-p alias=label` 和 `-i alias`、OA terminal 以及 GDS TEXT。GDS 检查从求解顶层 cell 开始，按 `-l` 指定的深度跟踪 SREF/AREF，未指定深度时只检查顶层。成功表示名称可见且顺序一致；金属层映射、pin 位置和电气连通性仍需结合 EMX 检查。
+
+原生 EMX 运行配置中加入 `"port_check": "ports.json"`，即可在 `doctor` 和 `run` 中执行同一检查。此时检查器直接使用即将执行的 argv，GDS 参数使用绝对路径或 `{input0}`。远程工程可在计算节点运行 `python ports.py ports.json`，并仅在退出码为 0 时启动原生命令。两个独立检查器 `emxm/ports.py`、`emxm/inventory.py` 只依赖 Python 标准库。
+
+## 许可证与贡献
 
 核心代码、合成案例和测试保存在仓库。真实工程的运行配置、PDK、版图、日志、报告及服务器连接信息由使用者私下维护。运行目录内的清单会包含实际命令和路径。
+
+EMX Manager 的代码按 [MIT License](LICENSE) 发布。运行原生求解需要自行配置 EMX 及相应的许可证。
 
 测试入口为 `python -m unittest discover -s tests -v`。模块契约、审查要求及可领取任务见 [贡献说明](CONTRIBUTING.md)。
