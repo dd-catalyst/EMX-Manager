@@ -66,7 +66,7 @@ class DesignTest(unittest.TestCase):
             self.assertEqual({label.text for label in cell.labels}, {"P1", "P2", "S1", "S2"})
             self.assertEqual(cell.name, spec["layout"]["cell"])
             manifest = json.loads((folder/"manifest.json").read_text())
-            self.assertIn(str(folder/"layout.gds"), manifest["argv"])
+            self.assertTrue(Path(manifest["argv"][3]).samefile(folder/"layout.gds"))
             self.assertEqual(len(manifest["generated_gds"]["sha256"]), 64)
             self.assertTrue((folder/"report.html").exists())
             self.assertEqual(json.loads((folder/"spec.json").read_text()), spec)
