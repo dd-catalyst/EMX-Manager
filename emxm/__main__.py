@@ -10,6 +10,8 @@ def main():
 
     parser = argparse.ArgumentParser(description="Run a solver or analyze an existing transformer network")
     commands = parser.add_subparsers(dest="action", required=True)
+    gui = commands.add_parser("gui", help="Open the desktop layout and simulation editor")
+    gui.add_argument("spec", nargs="?", type=Path)
     for name in ("doctor", "run"):
         cmd = commands.add_parser(name)
         cmd.add_argument("spec", type=Path)
@@ -24,7 +26,13 @@ def main():
     commands.add_parser("ports", help="Check OA terminals, GDS labels and solver order").add_argument("spec")
     args = parser.parse_args()
     try:
-        if args.action in ("inventory", "ports"):
+        if args.action == "gui":
+            try:
+                from .gui import launch
+            except ImportError as exc:
+                raise ValueError("The GUI requires Python with Tk support") from exc
+            launch(args.spec)
+        elif args.action in ("inventory", "ports"):
             if args.action == "inventory":
                 from .inventory import inventory
                 result = inventory(args.deck, args.model_base)

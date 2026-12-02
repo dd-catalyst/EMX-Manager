@@ -1,6 +1,9 @@
 import hashlib
 import json
 from pathlib import Path
+from pathlib import PurePosixPath
+import re
+import shlex
 import shutil
 import subprocess
 import uuid
@@ -24,13 +27,14 @@ def file_hash(path):
     return digest.hexdigest()
 
 
-def prepare(spec_path):
-    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+def prepare(spec_path, spec=None):
+    if spec is None:
+        spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
     if not isinstance(spec, dict) or type(spec.get("version")) is not int or spec["version"] != 1:
         raise ValueError("Expected run spec version 1")
     winding_map(spec.get("ports"))
     importing = "source" in spec
-    allowed = {"source"} if importing else {"command", "inputs", "result", "stdout_result", "stdin_input", "port_check"}
+    allowed = {"source"} if importing else {"command", "inputs", "result", "stdout_result", "stdin_input", "port_check", "layout", "ssh_host", "ssh_jump"}
     unknown = set(spec) - allowed - {"version", "ports"}
     if unknown:
         raise ValueError(f"Unknown or incompatible fields: {sorted(unknown)}")
@@ -48,9 +52,31 @@ def prepare(spec_path):
     args = spec.get("command")
     if not isinstance(args, list) or not args or not all(isinstance(x, str) and x for x in args):
         raise ValueError("command must be a non-empty argument array")
-    exe = shutil.which(args[0])
+    if "layout" in spec:
+        from .layout import SpiralPair
+        layout = SpiralPair.from_dict(spec["layout"])
+        if "{layout}" not in args or ("port_check" in spec):
+            raise ValueError("Generated geometry requires a {layout} argument. OA port_check applies to imported layouts.")
+        if Path(args[0]).stem == "emx" and args[1:3] != ["{layout}", layout.cell]:
+            raise ValueError("EMX GDS argument and top cell must match the generated layout")
+    elif "{layout}" in args:
+        raise ValueError("Missing layout parameters")
+    remote = "ssh_host" in spec
+    jump = spec.get("ssh_jump", "")
+    if "ssh_jump" in spec and (not remote or not isinstance(jump, str)
+                               or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", jump)):
+        raise ValueError("ssh_jump 需要有效的跳板别名及目标 ssh_host")
+    if remote:
+        host = spec["ssh_host"]
+        if not isinstance(host, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.@-]*", host):
+            raise ValueError("ssh_host 需要 SSH 配置中的主机别名")
+        if ("layout" not in spec or paths or "stdin_input" in spec or "stdout_result" in spec
+                or args[0] != "emx" or len(args) < 4 or not PurePosixPath(args[3]).is_absolute()
+                or args[-2:] != ["-s", "{result}"]):
+            raise ValueError("远端参数化仿真需要 emx、生成版图、远端工艺绝对路径及末尾的 -s {result}")
+    exe = shutil.which("ssh" if remote else args[0])
     if not exe:
-        raise ValueError(f"Executable unavailable: {args[0]}")
+        raise ValueError("Executable unavailable: " + ("ssh" if remote else args[0]))
     result = spec.get("result")
     if (not isinstance(result, str) or Path(result).name != result
             or Path(result).suffix.lower() != ".s4p"):
@@ -68,6 +94,15 @@ def prepare(spec_path):
         if arg.startswith("{input") and arg.endswith("}") and arg not in replacements:
             raise ValueError(f"Unknown input placeholder: {arg}")
         argv.append(replacements.get(arg, arg))
+    if remote:
+        remote_args = ["emx", "layout.gds", *argv[2:]]
+        script = ('set -eu; umask 077; cd "$(mktemp -d "${TMPDIR:-/tmp}/emxm.XXXXXXXX")"; '
+                  'pwd >&2; cat > layout.gds; ' + shlex.join(remote_args) +
+                  ' >&2; cat -- ' + shlex.quote(result))
+        argv = [str(Path(exe).resolve()), "-T"]
+        if jump:
+            argv.extend(["-J", jump])
+        argv.extend([host, "sh -c " + shlex.quote(script)])
     if "port_check" in spec:
         from .ports import verify
         if not isinstance(spec["port_check"], str):
@@ -96,8 +131,8 @@ def report(metrics):
             f'<table><thead><tr>{headers}</tr></thead><tbody>{rows}</tbody></table>')
 
 
-def run(spec_path, root):
-    spec, inputs, argv = prepare(spec_path)
+def run(spec_path, root, spec=None):
+    spec, inputs, argv = prepare(spec_path, spec)
     root.mkdir(parents=True, exist_ok=True)
     work = root / uuid.uuid4().hex
     work.mkdir(mode=0o700)
@@ -107,6 +142,13 @@ def run(spec_path, root):
     try:
         save(work / "spec.json", spec)
         status["inputs"] = [{"path": str(p), "sha256": file_hash(p)} for p in inputs]
+        if "layout" in spec:
+            from .layout import SpiralPair
+            status["stage"] = "layout"
+            gds = (work / "layout.gds").resolve()
+            SpiralPair.from_dict(spec["layout"]).write_gds(gds)
+            status["generated_gds"] = dict(path=gds.name, sha256=file_hash(gds))
+            argv = [str(gds) if arg == "{layout}" else arg for arg in argv]
         result = work / spec.get("result", "imported.s4p")
         if argv:
             status.update(stage="solver", argv=argv)
@@ -114,9 +156,11 @@ def run(spec_path, root):
             with ExitStack() as streams:
                 log = streams.enter_context((work / "solver.log").open("wb"))
                 stdin = None
-                if "stdin_input" in spec:
+                if "ssh_host" in spec:
+                    stdin = streams.enter_context(gds.open("rb"))
+                elif "stdin_input" in spec:
                     stdin = streams.enter_context(inputs[spec["stdin_input"]].open("rb"))
-                if spec.get("stdout_result"):
+                if spec.get("stdout_result") or "ssh_host" in spec:
                     stdout = streams.enter_context(result.open("wb"))
                     stderr = log
                 else:

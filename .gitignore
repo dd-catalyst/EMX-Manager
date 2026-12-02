@@ -16,6 +16,10 @@
 !/examples/remote-template.json
 !/examples/remote-emx.sh
 !/.github/
+!/EMX-Manager.cmd
+!/docs/
+/docs/*
+!/docs/workbench.png
 __pycache__/
 *.py[cod]
 *.gds*
